@@ -1,0 +1,6 @@
+{
+  "name": "Agentfone",
+  "description": "Open-source Android remote control app and autonomous coding agent server for Windows, Linux, and WSL2.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

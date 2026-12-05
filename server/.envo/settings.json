@@ -1,0 +1,24 @@
+{
+  "allow": [
+    { "tool": "run_command", "pattern": "git status*" },
+    { "tool": "run_command", "pattern": "git diff*" },
+    { "tool": "run_command", "pattern": "pytest*" },
+    { "tool": "run_command", "pattern": "npm test*" }
+  ],
+  "deny": [
+    { "tool": "run_command", "pattern": "*git push --force*" },
+    { "tool": "write_file", "pattern": "*.pem" }
+  ],
+  "sensitive_path_allowlist": [
+    ".env.example"
+  ],
+  "verify_commands": [
+    "pytest -q"
+  ],
+  "hooks": {
+    "PreToolUse": [],
+    "PostToolUse": [],
+    "Stop": []
+  },
+  "mcp_servers": []
+}

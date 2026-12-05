@@ -1,0 +1,65 @@
+# Gradle / Android
+*.iml
+.gradle
+.kotlin
+/local.properties
+local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/build
+/app/build
+/.build-outputs
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Secrets & Keystores
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+debug.keystore
+*.jks
+*.keystore
+
+# Python / Server
+server/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local SQLite & Runtime State
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+server/.envo/*.db*
+server/.envo/checkpoints/
+server/.envo/logs/
+server/.envo/previews/
+server/.envo/outputs/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
