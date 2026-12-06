@@ -1,0 +1,18 @@
+[Unit]
+Description=Agentfone Autonomous Coding Agent Server
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/path/to/agentfone/server
+EnvironmentFile=/path/to/agentfone/server/.env
+ExecStart=/path/to/agentfone/server/.venv/bin/uvicorn envo.server:app --host 127.0.0.1 --port 8765 --ws-ping-interval 20 --ws-ping-timeout 20
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
