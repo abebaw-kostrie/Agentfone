@@ -311,13 +311,13 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
     # 1. Config defaults
     s = Settings(LLM_API_KEY="sk-test", LLM_MODEL="gpt-6.2-sol")
     assert s.envo_thinking_enabled is False
-    assert s.envo_max_iterations == 18
-    assert s.envo_max_turn_cost_usd == 0.25
+    assert s.envo_max_iterations == 100
+    assert s.envo_max_turn_cost_usd == 0.0
     assert s.envo_context_mode_offload_chars == 1200
     assert s.envo_deferred_tool_search is True
-    assert s.envo_fast_max_output_tokens == 2048
-    assert s.envo_edit_max_output_tokens == 6144
-    assert s.envo_think_max_output_tokens == 12288
+    assert s.envo_fast_max_output_tokens == 0
+    assert s.envo_edit_max_output_tokens == 0
+    assert s.envo_think_max_output_tokens == 0
 
     # 2. Responses API default low_effort="none" without summary
     p_fast = build_responses_payload(
@@ -333,12 +333,49 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
     # 3. LLMClient per-model effort stepping + tiered output caps
     client = LLMClient(s)
     assert client._current_low_effort("gpt-6.2-sol") == "none"
-    assert client._advance_low_effort("gpt-6.2-sol") == "minimal"
-    assert client._advance_low_effort("gpt-6.2-sol") == "low"
-    assert client._resolve_output_cap("gpt-6.2-sol", False, "fast", None, 0) == 2048
-    assert client._resolve_output_cap("gpt-6.2-sol", False, "edit", None, 0) == 6144
-    assert client._resolve_output_cap("gpt-6.2-sol", True, "think", None, 0) == 12288
+    assert client._advance_low_effort("gpt-6.2-sol") is True
+    assert client._current_low_effort("gpt-6.2-sol") == "minimal"
+    assert client._advance_low_effort("gpt-6.2-sol") is True
+    assert client._current_low_effort("gpt-6.2-sol") == "low"
+    assert client._resolve_output_cap(
+        target_model="gpt-6.2-sol",
+        enable_reasoning=False,
+        output_tier="fast",
+        explicit_cap=None,
+        truncation_retries_used=0,
+    ) is None
     asyncio.run(client.close())
+
+    s_capped = Settings(
+        LLM_API_KEY="sk-test",
+        LLM_MODEL="gpt-6.2-sol",
+        ENVO_FAST_MAX_OUTPUT_TOKENS=2048,
+        ENVO_EDIT_MAX_OUTPUT_TOKENS=6144,
+        ENVO_THINK_MAX_OUTPUT_TOKENS=12288,
+    )
+    capped_client = LLMClient(s_capped)
+    assert capped_client._resolve_output_cap(
+        target_model="gpt-6.2-sol",
+        enable_reasoning=False,
+        output_tier="fast",
+        explicit_cap=None,
+        truncation_retries_used=0,
+    ) == 2048
+    assert capped_client._resolve_output_cap(
+        target_model="gpt-6.2-sol",
+        enable_reasoning=False,
+        output_tier="edit",
+        explicit_cap=None,
+        truncation_retries_used=0,
+    ) == 6144
+    assert capped_client._resolve_output_cap(
+        target_model="gpt-6.2-sol",
+        enable_reasoning=True,
+        output_tier="think",
+        explicit_cap=None,
+        truncation_retries_used=0,
+    ) == 12288
+    asyncio.run(capped_client.close())
 
     # 4. Output tier inference & deterministic cycle detection
     assert _infer_output_tier("what does foo do?", enable_reasoning=False, iteration=1, permission_mode="ask") == "fast"
@@ -390,13 +427,15 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
     assert "return 99" in sym_out_1
     sym_out_2, _ = asyncio.run(te.execute("read_symbol", {"symbol": "Worker.run_job", "path": "sample.py"}))
     assert "Unchanged symbol" in sym_out_2
+    asyncio.run(te.close())
 
     # 6. Strictly append-only _assemble_llm_messages invariance across Turns 1..4
     async def _check_append_only() -> None:
         db = tmp_path / "append.db"
         st = Storage(db)
         await st.init()
-        await st.create_session("s_append", "Test", str(tmp_path), "gpt-6.2-sol")
+        sess = await st.create_session(title="Test", workspace_subdir=".", model="gpt-6.2-sol")
+        sid = sess["id"]
         events: list[tuple[str, dict[str, Any]]] = []
 
         async def _emit(ev: str, payload: dict[str, Any]) -> None:
@@ -410,7 +449,7 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
         )
         llm = LLMClient(cfg)
         rt = AgentSessionRuntime(
-            session_id="s_append",
+            session_id=sid,
             workspace_root=tmp_path,
             settings=cfg,
             storage=st,
@@ -418,17 +457,17 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
             emit_event=_emit,
         )
         try:
-            u1 = await st.add_message("s_append", "user", "Turn 1 prompt", turn_index=1)
+            u1 = await st.add_message(sid, "user", "Turn 1 prompt", turn_index=1)
             rt._turn_footers[u1] = "<state cwd=\".\" mode=\"ask\" />"
             await st.add_message(
-                "s_append",
+                sid,
                 "assistant",
                 "",
                 turn_index=1,
                 tool_calls=[{"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "a.py", "content": "x" * 1200})}}],
             )
-            await st.add_message("s_append", "tool", "File: a.py (lines 1-50)\n" + ("code\n" * 150), turn_index=1, tool_call_id="c1", name="read_file")
-            await st.add_message("s_append", "assistant", "Done turn 1.", turn_index=1)
+            await st.add_message(sid, "tool", "File: a.py (lines 1-50)\n" + ("code\n" * 150), turn_index=1, tool_call_id="c1", name="read_file")
+            await st.add_message(sid, "assistant", "Done turn 1.", turn_index=1)
 
             rt._current_turn_index = 1
             schemas = rt.tools.all_schemas(deferred_mode=True)
@@ -436,20 +475,22 @@ def test_full_runtime_overhaul_if_deps_available(tmp_path: Path) -> None:
 
             # Advance to Turn 4 and verify all Turn 1 prefix messages remain 100% byte-identical!
             for t in (2, 3, 4):
-                uid = await st.add_message("s_append", "user", f"Turn {t} prompt", turn_index=t)
+                uid = await st.add_message(sid, "user", f"Turn {t} prompt", turn_index=t)
                 rt._turn_footers[uid] = "<state cwd=\".\" mode=\"ask\" />"
-                await st.add_message("s_append", "assistant", f"Turn {t} reply", turn_index=t)
+                await st.add_message(sid, "assistant", f"Turn {t} reply", turn_index=t)
             rt._current_turn_index = 4
             msgs_t4 = await rt._assemble_llm_messages(schemas, current_turn_user_msg_id=uid, turn_runtime_footer=rt._turn_footers[uid])
             assert msgs_t4[: len(msgs_t1)] == msgs_t1
 
             # Verify /budget command updates live guardrail
-            assert rt.max_turn_cost_usd == 0.25
+            assert rt.max_turn_cost_usd == 0.0
             await rt._handle_slash_command("/budget 0.75")
             assert rt.max_turn_cost_usd == 0.75
             await rt._handle_slash_command("/budget off")
             assert rt.max_turn_cost_usd == 0.0
         finally:
+            await rt.close()
             await llm.close()
+            await st.close()
 
     asyncio.run(_check_append_only())

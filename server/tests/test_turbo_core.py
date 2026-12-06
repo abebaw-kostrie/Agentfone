@@ -229,23 +229,23 @@ def test_dynamic_context_budget_tiers_and_safe_trimming() -> None:
     )
     assert eff == 64000 and tier == "fixed" and repo_chars == 2600
 
-    # Light tier for simple prompt -> 25% of 64K = 16K
+    # Light tier for simple prompt -> max(32K, 50% of 64K) = 32K
     eff, tier, repo_chars, _, _ = _compute_dynamic_context_budget(
         "git status",
         configured_max=64000,
         min_tokens=12000,
         dynamic_enabled=True,
     )
-    assert eff == 16000 and tier == "light" and repo_chars == 1000
+    assert eff == 32000 and tier == "light" and repo_chars == 1000
 
-    # Balanced tier for medium routine prompt -> 55% of 64K = 35.2K
+    # Balanced tier for medium routine prompt -> max(48K, 75% of 64K) = 48K
     eff, tier, _, _, _ = _compute_dynamic_context_budget(
         "update the button label in ConsoleScreen.kt to say Save Changes instead of Apply",
         configured_max=64000,
         min_tokens=12000,
         dynamic_enabled=True,
     )
-    assert eff == 35200 and tier == "balanced"
+    assert eff == 48000 and tier == "balanced"
 
     # Full tier for architecture/refactor/plan/error/attachment
     eff, tier, repo_chars, _, _ = _compute_dynamic_context_budget(

@@ -40,6 +40,7 @@ class FakeLLMClient:
         on_token=None,
         on_thinking=None,
         max_retries: int = 3,
+        **kwargs: Any,
     ) -> StreamResult:
         res = self._responses[min(self.calls, len(self._responses) - 1)]
         self.calls += 1
@@ -118,7 +119,8 @@ async def test_agent_loop_parallel_read_tools_and_completion(tmp_path: Path) -> 
     try:
         await rt.run_turn("Read a.txt and b.txt")
         event_types = [t for t, _ in events]
-        assert "checkpoint_created" in event_types
+        # Lazy checkpoints: pure read-only turns skip redundant checkpoint creation
+        assert "checkpoint_created" not in event_types
         assert event_types.count("tool_result") == 2
         assert "done" in event_types
         done_payload = [p for t, p in events if t == "done"][-1]

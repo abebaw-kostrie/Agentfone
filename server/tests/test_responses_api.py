@@ -71,7 +71,11 @@ def test_build_responses_payload_translates_messages_tools_and_orphan_outputs() 
             "type": "function",
             "name": "read_file",
             "description": "Read a file",
-            "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": [],
+            },
         }
     ]
     types = [item["type"] for item in payload["input"]]

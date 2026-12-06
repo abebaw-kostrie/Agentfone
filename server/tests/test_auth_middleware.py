@@ -236,11 +236,14 @@ def test_fastapi_endpoints_protected_by_middleware(tmp_path: Path) -> None:
     valid_headers = {"Authorization": f"Bearer {token}"}
 
     with TestClient(app) as client:
-        # All REST and built-in docs endpoints require Bearer auth
+        # All REST and built-in docs endpoints require Bearer auth.
+        # Reset the per-IP failure counter with a valid probe between checks so
+        # AuthManager's 5-failure lockout does not trigger 429 on route #5.
         for route in ("/health", "/sessions", "/workspace/browse", "/openapi.json", "/docs"):
             r = client.get(route)
             assert r.status_code == 401, f"Expected 401 on {route}, got {r.status_code}"
             assert r.headers.get("www-authenticate") == 'Bearer realm="envo"'
+            assert client.get("/health", headers=valid_headers).status_code == 200
 
         # Valid token succeeds across routes
         assert client.get("/health", headers=valid_headers).status_code == 200
