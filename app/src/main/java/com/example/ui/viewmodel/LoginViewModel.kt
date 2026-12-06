@@ -11,7 +11,6 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.R
 import com.example.data.EnvoRepository
 import com.example.security.SecureCredentialStore
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -54,12 +53,16 @@ data class LoginUiState(
 class LoginViewModel(
     private val credentialStore: SecureCredentialStore,
     private val repository: EnvoRepository,
-    private val auth: FirebaseAuth = Firebase.auth,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         LoginUiState(
-            authState = auth.currentUser?.toAuthenticatedState() ?: LoginAuthState.Checking,
+            authState = when {
+                auth == null -> LOCAL_SELF_HOSTED_USER
+                auth.currentUser != null -> auth.currentUser!!.toAuthenticatedState()
+                else -> LoginAuthState.Checking
+            },
             onboardingCompleted = credentialStore.loadAccount().onboardingCompleted,
         ),
     )
@@ -91,7 +94,7 @@ class LoginViewModel(
     }
 
     init {
-        auth.addAuthStateListener(authStateListener)
+        auth?.addAuthStateListener(authStateListener)
     }
 
     fun completeOnboarding() {
@@ -109,14 +112,36 @@ class LoginViewModel(
     }
 
     /**
+     * Resolves Firebase's generated default_web_client_id at runtime so open-source builds
+     * without app/google-services.json still compile without unresolved R.string references.
+     */
+    private fun resolveDefaultWebClientId(context: Context): String? {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        if (resId == 0) return null
+        return runCatching { context.getString(resId) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Silent startup credential check using GetGoogleIdOption exclusively (one option per request).
      */
     fun attemptAutoSignIn(context: Context) {
-        if (auth.currentUser != null) {
+        val firebaseAuth = auth
+        if (firebaseAuth == null) {
+            autoSignInAttempted = true
+            _uiState.update { it.copy(authState = LOCAL_SELF_HOSTED_USER, isLoading = false) }
+            return
+        }
+        if (firebaseAuth.currentUser != null) {
             autoSignInAttempted = true
             _uiState.update {
                 it.copy(
-                    authState = auth.currentUser!!.toAuthenticatedState(),
+                    authState = firebaseAuth.currentUser!!.toAuthenticatedState(),
                     isLoading = false,
                 )
             }
@@ -134,9 +159,8 @@ class LoginViewModel(
         }
         autoSignInAttempted = true
 
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        val clientId = resolveDefaultWebClientId(context)
+        if (clientId == null) {
             _uiState.update { it.copy(authState = LoginAuthState.Unauthenticated) }
             return
         }
@@ -157,7 +181,7 @@ class LoginViewModel(
                 val cred = response.credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+                    firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
                 } else {
                     _uiState.update { it.copy(authState = LoginAuthState.Unauthenticated) }
                 }
@@ -177,15 +201,19 @@ class LoginViewModel(
      */
     fun signInWithGoogle(activity: Activity) {
         if (_uiState.value.isLoading) return
+        val firebaseAuth = auth
+        if (firebaseAuth == null) {
+            _uiState.update { it.copy(authState = LOCAL_SELF_HOSTED_USER, isLoading = false, errorMessage = null) }
+            return
+        }
 
-        val clientId = try {
-            activity.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        val clientId = resolveDefaultWebClientId(activity)
+        if (clientId == null) {
             _uiState.update {
                 it.copy(
                     authState = LoginAuthState.Unauthenticated,
                     isLoading = false,
-                    errorMessage = "Google Sign-In configuration missing: default_web_client_id not found.",
+                    errorMessage = "Google Sign-In configuration missing: add app/google-services.json with a Web OAuth client.",
                 )
             }
             return
@@ -205,7 +233,7 @@ class LoginViewModel(
                 val cred = response.credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+                    firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
                 } else {
                     _uiState.update {
                         it.copy(
@@ -254,7 +282,7 @@ class LoginViewModel(
                     Log.w(TAG, "Failed to clear credential state: ${e.message}")
                 } finally {
                     autoSignInAttempted = true
-                    auth.signOut()
+                    auth?.signOut()
                 }
             }
         }
@@ -262,7 +290,7 @@ class LoginViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        auth.removeAuthStateListener(authStateListener)
+        auth?.removeAuthStateListener(authStateListener)
     }
 
     private fun FirebaseUser.toAuthenticatedState(): LoginAuthState.Authenticated =
@@ -277,5 +305,11 @@ class LoginViewModel(
 
     private companion object {
         const val TAG = "Auth"
+        val LOCAL_SELF_HOSTED_USER = LoginAuthState.Authenticated(
+            uid = "local_operator",
+            displayName = "Operator",
+            email = "Self-hosted mode",
+            photoUrl = null,
+        )
     }
 }
